@@ -3,16 +3,16 @@
 
 #Compile to EXE in PowerShell using:
 #Install-Module ps2exe -Scope CurrentUser
-#Invoke-ps2exe -inputFile "LuggageTags.ps1" -outputFile "LuggageTags.exe" -noConsole
+#Invoke-psexe -inputFile "LuggageTags.ps1" -outputFile "LuggageTags.exe" -noConsole -STA
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $ScriptDirectory = if ($MyInvocation.MyCommand.Path) {
-    Split-Path -Parent $MyInvocation.MyCommand.Path
+	Split-Path -Parent $MyInvocation.MyCommand.Path
 } else {
-    [System.IO.Path]::GetDirectoryName([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
+	[System.IO.Path]::GetDirectoryName([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
 }
 $BinaryDirectory = Join-Path $ScriptDirectory "bin"
 $env:PATH = "$BinaryDirectory;$env:PATH"
@@ -53,133 +53,181 @@ function Invoke-PdfAsciiReplace {
 $mainForm = New-Object System.Windows.Forms.Form
 $mainForm.Text = "PDF Luggage Tag Tool v3.0"
 $mainForm.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
-$mainForm.ClientSize = New-Object System.Drawing.Size(544, 475)
 $mainForm.StartPosition = "CenterScreen"
 $mainForm.FormBorderStyle = "FixedDialog"
 $mainForm.MaximizeBox = $false
 $mainForm.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 
-# --- 1. Mode Selection Group ---
-$actionSelectionGroup = New-Object System.Windows.Forms.GroupBox
-$actionSelectionGroup.Text = "1. Select Action"
-$actionSelectionGroup.Location = New-Object System.Drawing.Point(12, 10)
-$actionSelectionGroup.Size = New-Object System.Drawing.Size(520, 55)
-$mainForm.Controls.Add($actionSelectionGroup)
-
-$fourTagsModeRadio = New-Object System.Windows.Forms.RadioButton
-$fourTagsModeRadio.Text = "Create 4-Tag Page"
-$fourTagsModeRadio.Location = New-Object System.Drawing.Point(15, 22)
-$fourTagsModeRadio.AutoSize = $true
-$fourTagsModeRadio.Checked = $true
-$actionSelectionGroup.Controls.Add($fourTagsModeRadio)
-
-$singleTagModeRadio = New-Object System.Windows.Forms.RadioButton
-$singleTagModeRadio.Text = "Add Name to Single Tag"
-$singleTagModeRadio.Location = New-Object System.Drawing.Point(165, 22)
-$singleTagModeRadio.AutoSize = $true
-$actionSelectionGroup.Controls.Add($singleTagModeRadio)
-
-$pdfUtilitiesModeRadio = New-Object System.Windows.Forms.RadioButton
-$pdfUtilitiesModeRadio.Text = "Additional PDF Utilities"
-$pdfUtilitiesModeRadio.Location = New-Object System.Drawing.Point(345, 22)
-$pdfUtilitiesModeRadio.AutoSize = $true
-$actionSelectionGroup.Controls.Add($pdfUtilitiesModeRadio)
-
-# --- 2. Files & Source Settings Group ---
+# --- 1. Files and Source Settings Group (Anchored at Top) ---
 $fileSettingsGroup = New-Object System.Windows.Forms.GroupBox
-$fileSettingsGroup.Text = "2. Source & Output PDF"
-$fileSettingsGroup.Location = New-Object System.Drawing.Point(12, 72)
-$fileSettingsGroup.Size = New-Object System.Drawing.Size(520, 145)
+$fileSettingsGroup.Text = "Source and Output PDF"
+$fileSettingsGroup.Location = New-Object System.Drawing.Point(12, 10)
+$fileSettingsGroup.Width = 520
 $mainForm.Controls.Add($fileSettingsGroup)
 
-# Input PDF
+# Instructions Header with Clickable URLs (Auto-sized height to prevent clipping)
+$instructionsText = "Your luggage tags are either located in your Cruise Documents or in a Luggage Tags PDF file downloaded. Both will be available starting 40-49 days before your cruise. The Luggage Tag File can be downloaded by clicking the 'PRINT PAPER LUGGAGE TAG' button after completing online checkin at royalcaribbean.com. Your cruise documents are a long PDF file with 'GUEST TICKET BOOKLET' on the first page. You can get this file from www.royalcaribbean.com/edocs or your travel agent 40-45 days before your cruise."
+
+$instructionsLinkLabel = New-Object System.Windows.Forms.LinkLabel
+$instructionsLinkLabel.Text = $instructionsText
+$instructionsLinkLabel.Location = New-Object System.Drawing.Point(15, 22)
+$instructionsLinkLabel.MaximumSize = New-Object System.Drawing.Size(490, 0)
+$instructionsLinkLabel.AutoSize = $true
+$instructionsLinkLabel.Links.Clear()
+
+$rcMainUrl = "royalcaribbean.com"
+$rcMainStart = $instructionsText.IndexOf($rcMainUrl)
+if ($rcMainStart -ge 0) {
+	[void]$instructionsLinkLabel.Links.Add($rcMainStart, $rcMainUrl.Length, "https://www.royalcaribbean.com")
+}
+
+$rcEdocsUrl = "www.royalcaribbean.com/edocs"
+$rcEdocsStart = $instructionsText.IndexOf($rcEdocsUrl)
+if ($rcEdocsStart -ge 0) {
+	[void]$instructionsLinkLabel.Links.Add($rcEdocsStart, $rcEdocsUrl.Length, "https://www.royalcaribbean.com/edocs")
+}
+
+$instructionsLinkLabel.Add_LinkClicked({
+	param($sender, $eventArgs)
+	Start-Process $eventArgs.Link.LinkData
+})
+$fileSettingsGroup.Controls.Add($instructionsLinkLabel)
+
+# Input PDF (Positioned dynamically below the wrapped instructions)
+$inputRowY = $instructionsLinkLabel.Bottom + 12
+
 $inputFileLabel = New-Object System.Windows.Forms.Label
 $inputFileLabel.Text = "Input PDF:"
-$inputFileLabel.Location = New-Object System.Drawing.Point(15, 26)
+$inputFileLabel.Location = New-Object System.Drawing.Point(15, ($inputRowY + 3))
 $inputFileLabel.AutoSize = $true
 $fileSettingsGroup.Controls.Add($inputFileLabel)
 
 $inputFileTextBox = New-Object System.Windows.Forms.TextBox
-$inputFileTextBox.Location = New-Object System.Drawing.Point(90, 23)
+$inputFileTextBox.Location = New-Object System.Drawing.Point(90, $inputRowY)
 $inputFileTextBox.Size = New-Object System.Drawing.Size(325, 23)
 $fileSettingsGroup.Controls.Add($inputFileTextBox)
 
 $browseInputButton = New-Object System.Windows.Forms.Button
 $browseInputButton.Text = "Browse..."
-$browseInputButton.Location = New-Object System.Drawing.Point(425, 22)
+$browseInputButton.Location = New-Object System.Drawing.Point(425, ($inputRowY - 1))
 $browseInputButton.Size = New-Object System.Drawing.Size(80, 25)
 $fileSettingsGroup.Controls.Add($browseInputButton)
 
-# Document Type + Page Number + Download Links
+# Document Type Selection (Native RadioButtons with zero trailing padding so hover works cleanly)
+$docTypeRowY = $inputFileTextBox.Bottom + 8
+
 $cruiseDocumentsRadio = New-Object System.Windows.Forms.RadioButton
-$cruiseDocumentsRadio.Text = "Cruise Documents (Page:"
-$cruiseDocumentsRadio.Location = New-Object System.Drawing.Point(90, 56)
+$cruiseDocumentsRadio.Text = "Cruise Documents"
+$cruiseDocumentsRadio.Location = New-Object System.Drawing.Point(90, $docTypeRowY)
+$cruiseDocumentsRadio.Padding = New-Object System.Windows.Forms.Padding(0)
 $cruiseDocumentsRadio.AutoSize = $true
 $cruiseDocumentsRadio.Checked = $true
 $fileSettingsGroup.Controls.Add($cruiseDocumentsRadio)
 
+$downloadCruiseDocsLink = New-Object System.Windows.Forms.LinkLabel
+$downloadCruiseDocsLink.Text = "(download)"
+$downloadCruiseDocsLink.Location = New-Object System.Drawing.Point(($cruiseDocumentsRadio.Right - 3), ($docTypeRowY + 2))
+$downloadCruiseDocsLink.Padding = New-Object System.Windows.Forms.Padding(0)
+$downloadCruiseDocsLink.AutoSize = $true
+$downloadCruiseDocsLink.Links.Clear()
+[void]$downloadCruiseDocsLink.Links.Add(1, 8, "https://secure.royalcaribbean.com/edocs/displayBookingSelection.do")
+$downloadCruiseDocsLink.Add_LinkClicked({
+	param($sender, $eventArgs)
+	Start-Process $eventArgs.Link.LinkData
+})
+$fileSettingsGroup.Controls.Add($downloadCruiseDocsLink)
+
+$luggageTagPdfRadio = New-Object System.Windows.Forms.RadioButton
+$luggageTagPdfRadio.Text = "Luggage Tag PDF"
+$luggageTagPdfRadio.Location = New-Object System.Drawing.Point(($downloadCruiseDocsLink.Right + 14), $docTypeRowY)
+$luggageTagPdfRadio.Padding = New-Object System.Windows.Forms.Padding(0)
+$luggageTagPdfRadio.AutoSize = $true
+$fileSettingsGroup.Controls.Add($luggageTagPdfRadio)
+
+$downloadLuggageTagsLink = New-Object System.Windows.Forms.LinkLabel
+$downloadLuggageTagsLink.Text = "(download)"
+$downloadLuggageTagsLink.Location = New-Object System.Drawing.Point(($luggageTagPdfRadio.Right - 3), ($docTypeRowY + 2))
+$downloadLuggageTagsLink.Padding = New-Object System.Windows.Forms.Padding(0)
+$downloadLuggageTagsLink.AutoSize = $true
+$downloadLuggageTagsLink.Links.Clear()
+[void]$downloadLuggageTagsLink.Links.Add(1, 8, "https://secure.royalcaribbean.com/beforeyouboard/boardingDocuments.do")
+$downloadLuggageTagsLink.Add_LinkClicked({
+	param($sender, $eventArgs)
+	Start-Process $eventArgs.Link.LinkData
+})
+$fileSettingsGroup.Controls.Add($downloadLuggageTagsLink)
+
+# Page Number Input on Separate Line (Default = 9)
+$pageRowY = $cruiseDocumentsRadio.Bottom + 8
+
+$tagPageInstructionLabel = New-Object System.Windows.Forms.Label
+$tagPageInstructionLabel.Text = "Page of cruise documents that luggage tags are on:"
+$tagPageInstructionLabel.Location = New-Object System.Drawing.Point(90, ($pageRowY + 3))
+$tagPageInstructionLabel.AutoSize = $true
+$fileSettingsGroup.Controls.Add($tagPageInstructionLabel)
+
 $tagPageNumberInput = New-Object System.Windows.Forms.NumericUpDown
-$tagPageNumberInput.Location = New-Object System.Drawing.Point(($cruiseDocumentsRadio.Right + 2), 54)
-$tagPageNumberInput.Size = New-Object System.Drawing.Size(50, 23)
+$tagPageNumberInput.Location = New-Object System.Drawing.Point(($tagPageInstructionLabel.Right + 6), $pageRowY)
+$tagPageNumberInput.Size = New-Object System.Drawing.Size(55, 23)
 $tagPageNumberInput.Minimum = 1
 $tagPageNumberInput.Maximum = 999
 $tagPageNumberInput.Value = 9
 $fileSettingsGroup.Controls.Add($tagPageNumberInput)
 $tagPageNumberInput.BringToFront()
 
-$closingParenthesisLabel = New-Object System.Windows.Forms.Label
-$closingParenthesisLabel.Text = ")"
-$closingParenthesisLabel.Location = New-Object System.Drawing.Point(($tagPageNumberInput.Right + 2), 57)
-$closingParenthesisLabel.AutoSize = $true
-$fileSettingsGroup.Controls.Add($closingParenthesisLabel)
-
-$luggageTagPdfRadio = New-Object System.Windows.Forms.RadioButton
-$luggageTagPdfRadio.Text = "Luggage Tag PDF (Page 1)"
-$luggageTagPdfRadio.Location = New-Object System.Drawing.Point(($closingParenthesisLabel.Right + 12), 56)
-$luggageTagPdfRadio.AutoSize = $true
-$fileSettingsGroup.Controls.Add($luggageTagPdfRadio)
-
-# Download Helper Links
-$downloadCruiseDocsLink = New-Object System.Windows.Forms.LinkLabel
-$downloadCruiseDocsLink.Text = "Download Cruise Docs"
-$downloadCruiseDocsLink.Location = New-Object System.Drawing.Point(90, 83)
-$downloadCruiseDocsLink.AutoSize = $true
-$downloadCruiseDocsLink.Add_LinkClicked({ Start-Process "https://secure.royalcaribbean.com/edocs/displayBookingSelection.do" })
-$fileSettingsGroup.Controls.Add($downloadCruiseDocsLink)
-
-$downloadLuggageTagsLink = New-Object System.Windows.Forms.LinkLabel
-$downloadLuggageTagsLink.Text = "Download Luggage Tags"
-$downloadLuggageTagsLink.Location = New-Object System.Drawing.Point(235, 83)
-$downloadLuggageTagsLink.AutoSize = $true
-$downloadLuggageTagsLink.Add_LinkClicked({ Start-Process "https://secure.royalcaribbean.com/beforeyouboard/boardingDocuments.do" })
-$fileSettingsGroup.Controls.Add($downloadLuggageTagsLink)
-
 # Output PDF
+$outputRowY = $tagPageNumberInput.Bottom + 8
+
 $outputFileLabel = New-Object System.Windows.Forms.Label
 $outputFileLabel.Text = "Save As:"
-$outputFileLabel.Location = New-Object System.Drawing.Point(15, 112)
+$outputFileLabel.Location = New-Object System.Drawing.Point(15, ($outputRowY + 3))
 $outputFileLabel.AutoSize = $true
 $fileSettingsGroup.Controls.Add($outputFileLabel)
 
 $outputFileTextBox = New-Object System.Windows.Forms.TextBox
-$outputFileTextBox.Location = New-Object System.Drawing.Point(90, 109)
+$outputFileTextBox.Location = New-Object System.Drawing.Point(90, $outputRowY)
 $outputFileTextBox.Size = New-Object System.Drawing.Size(325, 23)
 $fileSettingsGroup.Controls.Add($outputFileTextBox)
 
 $saveAsButton = New-Object System.Windows.Forms.Button
 $saveAsButton.Text = "Save As..."
-$saveAsButton.Location = New-Object System.Drawing.Point(425, 108)
+$saveAsButton.Location = New-Object System.Drawing.Point(425, ($outputRowY - 1))
 $saveAsButton.Size = New-Object System.Drawing.Size(80, 25)
 $fileSettingsGroup.Controls.Add($saveAsButton)
 
-# --- 3. Guest Names & Font Sizes Group ---
-$guestTagsGroup = New-Object System.Windows.Forms.GroupBox
-$guestTagsGroup.Text = "3. Guest Names & Font Sizes (Leave blank for no names; <=15 chars fits well at size 18)"
-$guestTagsGroup.Location = New-Object System.Drawing.Point(12, 224)
-$guestTagsGroup.Size = New-Object System.Drawing.Size(520, 155)
-$mainForm.Controls.Add($guestTagsGroup)
+# Set GroupBox height dynamically based on the bottom-most control inside it
+$fileSettingsGroup.Height = $saveAsButton.Bottom + 14
 
+# --- 2. Mode Selection Tabs (Positioned dynamically below Source Section) ---
+$modeTabControl = New-Object System.Windows.Forms.TabControl
+$modeTabControl.Location = New-Object System.Drawing.Point(12, ($fileSettingsGroup.Bottom + 10))
+$modeTabControl.Size = New-Object System.Drawing.Size(520, 195)
+$mainForm.Controls.Add($modeTabControl)
+
+$fourTagsTab = New-Object System.Windows.Forms.TabPage
+$fourTagsTab.Text = "Create 4-Tag Page"
+$fourTagsTab.UseVisualStyleBackColor = $true
+
+$singleTagTab = New-Object System.Windows.Forms.TabPage
+$singleTagTab.Text = "Add Name to Single Tag"
+$singleTagTab.UseVisualStyleBackColor = $true
+
+$pdfUtilitiesTab = New-Object System.Windows.Forms.TabPage
+$pdfUtilitiesTab.Text = "Additional PDF Utilities"
+$pdfUtilitiesTab.UseVisualStyleBackColor = $true
+
+$modeTabControl.TabPages.AddRange(@($fourTagsTab, $singleTagTab, $pdfUtilitiesTab))
+
+# --- 2a. Guest Names and Font Sizes Group (Shared between Tab 0 and Tab 1) ---
+$guestTagsGroup = New-Object System.Windows.Forms.GroupBox
+$guestTagsGroup.Text = "Guest Names and Font Sizes (Leave blank for no names; <=15 chars fits well at size 18)"
+$guestTagsGroup.Location = New-Object System.Drawing.Point(8, 6)
+$guestTagsGroup.Size = New-Object System.Drawing.Size(496, 155)
+$fourTagsTab.Controls.Add($guestTagsGroup)
+
+$tagNumberLabels = @()
 $guestNameTextBoxes = @()
+$fontSizeLabels = @()
 $guestFontSizeInputs = @()
 
 for ($tagIndex = 0; $tagIndex -lt 4; $tagIndex++) {
@@ -190,22 +238,24 @@ for ($tagIndex = 0; $tagIndex -lt 4; $tagIndex++) {
 	$tagNumberLabel.Location = New-Object System.Drawing.Point(15, ($verticalPosition + 3))
 	$tagNumberLabel.AutoSize = $true
 	$guestTagsGroup.Controls.Add($tagNumberLabel)
+	$tagNumberLabels += $tagNumberLabel
 
 	$guestNameTextBox = New-Object System.Windows.Forms.TextBox
-	$guestNameTextBox.Location = New-Object System.Drawing.Point(70, $verticalPosition)
-	$guestNameTextBox.Size = New-Object System.Drawing.Size(245, 23)
+	$guestNameTextBox.Location = New-Object System.Drawing.Point(68, $verticalPosition)
+	$guestNameTextBox.Size = New-Object System.Drawing.Size(228, 23)
 	$guestTagsGroup.Controls.Add($guestNameTextBox)
 	$guestNameTextBoxes += $guestNameTextBox
 
 	$fontSizeLabel = New-Object System.Windows.Forms.Label
 	$fontSizeLabel.Text = "Size:"
-	$fontSizeLabel.Location = New-Object System.Drawing.Point(325, ($verticalPosition + 3))
+	$fontSizeLabel.Location = New-Object System.Drawing.Point(304, ($verticalPosition + 3))
 	$fontSizeLabel.AutoSize = $true
 	$guestTagsGroup.Controls.Add($fontSizeLabel)
+	$fontSizeLabels += $fontSizeLabel
 
 	$fontSizeInput = New-Object System.Windows.Forms.NumericUpDown
-	$fontSizeInput.Location = New-Object System.Drawing.Point(360, $verticalPosition)
-	$fontSizeInput.Size = New-Object System.Drawing.Size(50, 23)
+	$fontSizeInput.Location = New-Object System.Drawing.Point(338, $verticalPosition)
+	$fontSizeInput.Size = New-Object System.Drawing.Size(48, 23)
 	$fontSizeInput.Minimum = 6
 	$fontSizeInput.Maximum = 36
 	$fontSizeInput.Value = 12
@@ -215,7 +265,7 @@ for ($tagIndex = 0; $tagIndex -lt 4; $tagIndex++) {
 
 $copyFirstTagToAllButton = New-Object System.Windows.Forms.Button
 $copyFirstTagToAllButton.Text = "Copy #1 to All"
-$copyFirstTagToAllButton.Location = New-Object System.Drawing.Point(418, 25)
+$copyFirstTagToAllButton.Location = New-Object System.Drawing.Point(394, 25)
 $copyFirstTagToAllButton.Size = New-Object System.Drawing.Size(90, 25)
 $copyFirstTagToAllButton.Add_Click({
 	for ($tagIndex = 1; $tagIndex -lt 4; $tagIndex++) {
@@ -225,13 +275,12 @@ $copyFirstTagToAllButton.Add_Click({
 })
 $guestTagsGroup.Controls.Add($copyFirstTagToAllButton)
 
-# --- 3b. Additional Utilities Panel (Radio Buttons) ---
+# --- 2b. Additional Utilities Panel (Tab 2) ---
 $pdfUtilitiesGroup = New-Object System.Windows.Forms.GroupBox
-$pdfUtilitiesGroup.Text = "3. Additional PDF Utility Settings"
-$pdfUtilitiesGroup.Location = New-Object System.Drawing.Point(12, 224)
-$pdfUtilitiesGroup.Size = New-Object System.Drawing.Size(520, 155)
-$pdfUtilitiesGroup.Visible = $false
-$mainForm.Controls.Add($pdfUtilitiesGroup)
+$pdfUtilitiesGroup.Text = "Additional PDF Utility Settings"
+$pdfUtilitiesGroup.Location = New-Object System.Drawing.Point(8, 6)
+$pdfUtilitiesGroup.Size = New-Object System.Drawing.Size(496, 155)
+$pdfUtilitiesTab.Controls.Add($pdfUtilitiesGroup)
 
 $addMarginUtilityRadio = New-Object System.Windows.Forms.RadioButton
 $addMarginUtilityRadio.Text = "Add 1/4 inch margin to top and bottom of PDF"
@@ -290,47 +339,58 @@ $extractPageClosingParenthesisLabel.Location = New-Object System.Drawing.Point((
 $extractPageClosingParenthesisLabel.AutoSize = $true
 $pdfUtilitiesGroup.Controls.Add($extractPageClosingParenthesisLabel)
 
-# --- Bottom Controls ---
+# --- Bottom Controls (Positioned dynamically below TabControl) ---
 $openOutputWhenFinishedCheckBox = New-Object System.Windows.Forms.CheckBox
 $openOutputWhenFinishedCheckBox.Text = "Open output file when finished"
-$openOutputWhenFinishedCheckBox.Location = New-Object System.Drawing.Point(15, 395)
+$openOutputWhenFinishedCheckBox.Location = New-Object System.Drawing.Point(15, ($modeTabControl.Bottom + 10))
 $openOutputWhenFinishedCheckBox.AutoSize = $true
 $openOutputWhenFinishedCheckBox.Checked = $true
 $mainForm.Controls.Add($openOutputWhenFinishedCheckBox)
 
 $statusMessageLabel = New-Object System.Windows.Forms.Label
 $statusMessageLabel.Text = "Ready."
-$statusMessageLabel.Location = New-Object System.Drawing.Point(15, 435)
+$statusMessageLabel.Location = New-Object System.Drawing.Point(15, ($openOutputWhenFinishedCheckBox.Bottom + 18))
 $statusMessageLabel.Size = New-Object System.Drawing.Size(330, 25)
 $statusMessageLabel.ForeColor = [System.Drawing.Color]::DarkBlue
 $mainForm.Controls.Add($statusMessageLabel)
 
 $generateButton = New-Object System.Windows.Forms.Button
 $generateButton.Text = "Generate"
-$generateButton.Location = New-Object System.Drawing.Point(360, 428)
+$generateButton.Location = New-Object System.Drawing.Point(360, ($openOutputWhenFinishedCheckBox.Bottom + 12))
 $generateButton.Size = New-Object System.Drawing.Size(85, 32)
 $mainForm.AcceptButton = $generateButton
 $mainForm.Controls.Add($generateButton)
 
 $exitButton = New-Object System.Windows.Forms.Button
 $exitButton.Text = "Exit"
-$exitButton.Location = New-Object System.Drawing.Point(450, 428)
+$exitButton.Location = New-Object System.Drawing.Point(450, ($openOutputWhenFinishedCheckBox.Bottom + 12))
 $exitButton.Size = New-Object System.Drawing.Size(82, 32)
 $exitButton.Add_Click({ $mainForm.Close() })
 $mainForm.Controls.Add($exitButton)
+
+# --- Bottom License and Disclaimer Footer (Smaller font below buttons) ---
+$footerDisclaimerLabel = New-Object System.Windows.Forms.Label
+$footerDisclaimerLabel.Text = "This script and its constituent programs are distributed under the GPL or similar open licenses. Please see the doc folder for more information. This program is in no way affiliated with nor endorsed by Royal Caribbean International or Royal Caribbean Cruises Ltd."
+$footerDisclaimerLabel.Font = New-Object System.Drawing.Font("Segoe UI", 7.5)
+$footerDisclaimerLabel.ForeColor = [System.Drawing.SystemColors]::GrayText
+$footerDisclaimerLabel.Location = New-Object System.Drawing.Point(14, ($generateButton.Bottom + 12))
+$footerDisclaimerLabel.MaximumSize = New-Object System.Drawing.Size(516, 0)
+$footerDisclaimerLabel.AutoSize = $true
+$mainForm.Controls.Add($footerDisclaimerLabel)
 
 # --- UI State Sync Logic ---
 $updateDefaultOutputPath = {
 	if ([string]::IsNullOrWhiteSpace($inputFileTextBox.Text)) { return }
 	$inputDirectory = [System.IO.Path]::GetDirectoryName($inputFileTextBox.Text)
 	$inputBaseName = [System.IO.Path]::GetFileNameWithoutExtension($inputFileTextBox.Text)
+	$selectedTabIndex = $modeTabControl.SelectedIndex
 
-	if ($fourTagsModeRadio.Checked) {
+	if ($selectedTabIndex -eq 0) {
 		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_Tags.pdf"
-	} elseif ($singleTagModeRadio.Checked) {
+	} elseif ($selectedTabIndex -eq 1) {
 		$tagNamePrefix = if ($guestNameTextBoxes[0].Text) { $guestNameTextBoxes[0].Text } else { $inputBaseName }
 		$outputFileTextBox.Text = Join-Path $inputDirectory "$tagNamePrefix Tags.pdf"
-	} elseif ($pdfUtilitiesModeRadio.Checked) {
+	} elseif ($selectedTabIndex -eq 2) {
 		if ($addMarginUtilityRadio.Checked) {
 			$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_margin.pdf"
 		} elseif ($duplicatePageUtilityRadio.Checked) {
@@ -344,18 +404,32 @@ $updateDefaultOutputPath = {
 }
 
 $synchronizeUserInterfaceState = {
-	$guestTagsGroup.Visible = -not $pdfUtilitiesModeRadio.Checked
-	$pdfUtilitiesGroup.Visible = $pdfUtilitiesModeRadio.Checked
+	$selectedTabIndex = $modeTabControl.SelectedIndex
+	$activeTab = $modeTabControl.SelectedTab
 
-	$cruiseDocumentsRadio.Enabled = -not $pdfUtilitiesModeRadio.Checked
-	$luggageTagPdfRadio.Enabled = -not $pdfUtilitiesModeRadio.Checked
-	$tagPageNumberInput.Enabled = (-not $pdfUtilitiesModeRadio.Checked) -and $cruiseDocumentsRadio.Checked
-
-	for ($tagIndex = 1; $tagIndex -lt 4; $tagIndex++) {
-		$guestNameTextBoxes[$tagIndex].Enabled = $fourTagsModeRadio.Checked
-		$guestFontSizeInputs[$tagIndex].Enabled = $fourTagsModeRadio.Checked
+	# Move Guest Names box between Tab 0 (4-Tag) and Tab 1 (Single Tag)
+	if ($selectedTabIndex -in 0, 1) {
+		if (-not $activeTab.Controls.Contains($guestTagsGroup)) {
+			$activeTab.Controls.Add($guestTagsGroup)
+		}
 	}
-	$copyFirstTagToAllButton.Enabled = $fourTagsModeRadio.Checked
+
+	$isTagMode = ($selectedTabIndex -ne 2)
+	$cruiseDocumentsRadio.Enabled = $isTagMode
+	$cruiseDocumentsLinkLabel.Enabled = $isTagMode
+	$luggageTagPdfRadio.Enabled = $isTagMode
+	$luggageTagPdfLinkLabel.Enabled = $isTagMode
+	$tagPageInstructionLabel.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
+	$tagPageNumberInput.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
+
+	$isFourTagMode = ($selectedTabIndex -eq 0)
+	for ($tagIndex = 1; $tagIndex -lt 4; $tagIndex++) {
+		$tagNumberLabels[$tagIndex].Visible = $isFourTagMode
+		$guestNameTextBoxes[$tagIndex].Visible = $isFourTagMode
+		$fontSizeLabels[$tagIndex].Visible = $isFourTagMode
+		$guestFontSizeInputs[$tagIndex].Visible = $isFourTagMode
+	}
+	$copyFirstTagToAllButton.Visible = $isFourTagMode
 
 	$pngResolutionDpiInput.Enabled = $convertToPngUtilityRadio.Checked
 	$extractPageNumberInput.Enabled = $extractPageUtilityRadio.Checked
@@ -363,9 +437,7 @@ $synchronizeUserInterfaceState = {
 	& $updateDefaultOutputPath
 }
 
-$fourTagsModeRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
-$singleTagModeRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
-$pdfUtilitiesModeRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
+$modeTabControl.Add_SelectedIndexChanged($synchronizeUserInterfaceState)
 $cruiseDocumentsRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
 $luggageTagPdfRadio.Add_CheckedChanged({
 	if ($luggageTagPdfRadio.Checked) { $tagPageNumberInput.Value = 1 }
@@ -379,7 +451,7 @@ $extractPageUtilityRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
 
 $pngResolutionDpiInput.Add_ValueChanged($updateDefaultOutputPath)
 $extractPageNumberInput.Add_ValueChanged($updateDefaultOutputPath)
-$guestNameTextBoxes[0].Add_TextChanged({ if ($singleTagModeRadio.Checked) { & $updateDefaultOutputPath } })
+$guestNameTextBoxes[0].Add_TextChanged({ if ($modeTabControl.SelectedIndex -eq 1) { & $updateDefaultOutputPath } })
 
 $browseInputButton.Add_Click({
 	$openFileDialog = New-Object System.Windows.Forms.OpenFileDialog
@@ -393,7 +465,7 @@ $browseInputButton.Add_Click({
 
 $saveAsButton.Add_Click({
 	$saveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
-	if ($pdfUtilitiesModeRadio.Checked -and $convertToPngUtilityRadio.Checked) {
+	if (($modeTabControl.SelectedIndex -eq 2) -and $convertToPngUtilityRadio.Checked) {
 		$saveFileDialog.Filter = "PNG Image (*.png)|*.png"
 	} else {
 		$saveFileDialog.Filter = "PDF Files (*.pdf)|*.pdf"
@@ -445,8 +517,9 @@ $generateButton.Add_Click({
 	try {
 		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
 		$selectedTagPage = [int]$tagPageNumberInput.Value
+		$selectedTabIndex = $modeTabControl.SelectedIndex
 
-		if ($fourTagsModeRadio.Checked) {
+		if ($selectedTabIndex -eq 0) {
 			$statusMessageLabel.Text = "Extracting tag from page $selectedTagPage..."
 			$mainForm.Refresh()
 			& gswin32c -q -dBATCH -dNOPAUSE -o tag.tmp -sDEVICE=pdfwrite -dUseCropbox "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
@@ -487,7 +560,7 @@ $generateButton.Add_Click({
 			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptCutLines -f
 			& pdftk tag2.tmp stamp tag1.tmp output "$outputFilePath"
 
-		} elseif ($singleTagModeRadio.Checked) {
+		} elseif ($selectedTabIndex -eq 1) {
 			$statusMessageLabel.Text = "Inserting name onto single tag..."
 			$mainForm.Refresh()
 			$escapedGuestName = $guestNameTextBoxes[0].Text.Replace("(", "\(").Replace(")", "\)")
@@ -497,7 +570,7 @@ $generateButton.Add_Click({
 			& gswin32c -q -dBATCH -dNOPAUSE -o tag1name.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptNameCommands -f
 			& pdftk tag1.tmp stamp tag1name.tmp output "$outputFilePath"
 
-		} elseif ($pdfUtilitiesModeRadio.Checked) {
+		} elseif ($selectedTabIndex -eq 2) {
 			$statusMessageLabel.Text = "Running PDF utility..."
 			$mainForm.Refresh()
 			if ($addMarginUtilityRadio.Checked) {
@@ -528,5 +601,5 @@ $generateButton.Add_Click({
 	}
 })
 
-$mainForm.ClientSize = New-Object System.Drawing.Size(544, 475)
+$mainForm.ClientSize = New-Object System.Drawing.Size(544, ($footerDisclaimerLabel.Bottom + 12))
 [void]$mainForm.ShowDialog()
