@@ -1,21 +1,19 @@
 # PDF Luggage Tag Tool
 In 2012, Royal Caribbean International stopped mailing out luggage tags, and instead provided a page in the electronic PDF cruise documents that could be folded, stapled, and taped to create a do-it-yourself luggage tag. This Windows program provides a few useful functions for dealing with the Royal Caribbean PDF luggage tags. 
 
-This program is in no way affiliated with nor endorsed by Royal Caribbean International or Royal Caribbean Cruises Ltd.
-
 # Functions
 
-## Tag Rearranger
+## Create 4-Tag Page
 
 Many people, uncomfortable with the durability or hassle of taped and stapled luggage tags began cutting out the tags instead of folding, and either laminating them, sandwiching them in clear packing tape, or inserting them into vinyl bookmark holders or vinyl cruise tag holders from places like Favors By Serendipity or the Cruise Critic Cruise Store. Others would print them on full-sheet ink-jet or laser printer labels.
 
-If the tags are going to be cut out, using an entire piece of paper (or an entire full-sheet label) for each tag seemed like a waste. Therefore, the Tag Rearranger will extract the luggage tags from the Royal Caribbean Cruise Documents PDF and create a new PDF that has four tags on a single page. It also gives you the option of inserting a name into the "Guest Name" area of the tag so that you don't have to write it in by hand.
+If the tags are going to be cut out, using an entire piece of paper (or an entire full-sheet label) for each tag seemed like a waste. Therefore, the "Create 4-Tag Page" function will extract the luggage tags from the Cruise Documents PDF and create a new PDF that has four tags on a single page. It also gives you the option of inserting a name into the "Guest Name" area of the tag so that you don't have to write it in by hand.
 
-## Tag Labeler
+## Add Name to Single Tag
 
-Although the luggage tags include a line for "Guest Name", Royal Caribbean leaves this blank for you to fill in with a pen after printing. The Tag Labeler will insert the name of your choice onto the luggage tag, but leave the tag otherwise untouched and ready for folding, stapling, and taping
+Although the luggage tags include a line for "Guest Name", Royal Caribbean leaves this blank for you to fill in with a pen after printing. The "Add Name to Single Tag" function will insert the name of your choice onto the luggage tag, but leave the tag otherwise untouched and ready for folding, stapling, and taping. For multiple people, you can change the name and hit "Generate" again and it will save a new version with a new name.
 
-## PDF Utilities
+## Additional PDF Utilities
 
 A few useful tools for manipulating existing PDF files, including adding a 1/4" margin around the edge of a page, converting a 1-page PDF into a 2-page PDF with two identical pages, converting a PDF into an image file, and extracting a single page from a multi-page PDF.
 
@@ -41,9 +39,9 @@ When the installation is finished, the program will automatically begin running.
 
 # System Requirements
 
-The PDF Luggage Tag Tool has only been personally tested on Windows 7, but should work on Windows XP or newer. You will also need a PDF reader such as Adobe Reader to view the files you create.
+The Luggage Tag Rearranger has only been personally tested on Windows 10, but should work on Windows 7 SP1 or newer with PowerShell 3.0 or newer installed. You will also need a PDF reader such as Adobe Reader to view the files you create.
 
-User reports indicate that it will work on Mac OS X Snow Leopard or newer with the latest version of [Parallels Desktop](http://www.parallels.com/products/desktop) installed.
+It should work on Mac OS X Sierra or newer with the latest version of [Parallels Desktop](http://www.parallels.com/products/desktop) installed, but this is untested.
 
 # Version History
 
@@ -59,6 +57,7 @@ User reports indicate that it will work on Mac OS X Snow Leopard or newer with t
 * 2.4: Changed default output file names.
 * 2.5: Updated for new luggage tag PDFs and added download buttons.
 * 2.6: Sped up luggage tag generation.
+* 3.0: Rewrote in PowerShell to consolidate into single dialog box.
 
 # Use Without Installing
 
