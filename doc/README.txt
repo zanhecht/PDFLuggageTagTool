@@ -83,4 +83,4 @@ Version History
 2.4: Changed default output file names.
 2.5: Updated for new luggage tag PDFs and added download buttons.
 2.6: Sped up luggage tag generation.
-3.0: Rewrote in PowerShell to consolidate into single dialog box.
+3.0: Rewrote in PowerShell to consolidate into single dialog box. Support new (November 2026) luggage tag format.

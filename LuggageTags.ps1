@@ -1,4 +1,4 @@
-#PDF Luggage Tag Tool v3.0 - Created 11/13/2026 by ahecht
+#PDF Luggage Tag Tool v3.0 - Created 12/3/2026 by ahecht
 #http://www3.zansstuff.com/luggage-tags
 
 #Compile to EXE in PowerShell using:
@@ -14,6 +14,7 @@ $ScriptDirectory = if ($MyInvocation.MyCommand.Path) {
 } else {
 	[System.IO.Path]::GetDirectoryName([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
 }
+$lastBrowseDirectory = $ScriptDirectory
 $BinaryDirectory = Join-Path $ScriptDirectory "bin"
 $env:PATH = "$BinaryDirectory;$env:PATH"
 
@@ -36,17 +37,32 @@ function Test-FileLocked {
 	}
 }
 
-# --- Helper: Binary-Safe ASCII String Replacement (Replaces xvi32) ---
-function Invoke-PdfAsciiReplace {
-	param(
-		[string]$FilePath,
-		[string]$SearchText,
-		[string]$ReplaceText
-	)
-	$isoEncoding = [System.Text.Encoding]::GetEncoding("ISO-8859-1")
-	$rawPdfText = [System.IO.File]::ReadAllText($FilePath, $isoEncoding)
-	$updatedPdfText = $rawPdfText.Replace($SearchText, $ReplaceText)
-	[System.IO.File]::WriteAllText($FilePath, $updatedPdfText, $isoEncoding)
+# --- Helper: Get PDF Page Count via Ghostscript ---
+function Get-PdfPageCount {
+	param([string]$FilePath)
+	if (-not (Test-Path $FilePath)) { return 0 }
+	try {
+		$gsOutput = & gswin32c -q -dNODISPLAY -dNOSAFER -c "($($FilePath.Replace('\', '/'))) (r) file runpdfbegin pdfpagecount = quit" 2>$null
+		if ($gsOutput -match '^\s*(\d+)\s*$') {
+			return [int]$Matches[1]
+		}
+	} catch {}
+	return 0
+}
+
+# --- Helper: Detect older luggage tags generated with Adobe InDesign ---
+function Test-LegacyInDesignPdf {
+	param([string]$FilePath)
+	if (-not (Test-Path $FilePath)) { return $false }
+	try {
+		$isoEncoding = [System.Text.Encoding]::GetEncoding("ISO-8859-1")
+		$rawPdfText = [System.IO.File]::ReadAllText($FilePath, $isoEncoding)
+		if ($rawPdfText.Contains("Adobe InDesign")) { return $true }
+		if ($rawPdfText -match '/MediaBox\s*\[\s*0(?:\.0+)?\s+0(?:\.0+)?\s+612(?:\.0+)?\s+792(?:\.0+)?\s*\]') {
+			return $true
+		}
+	} catch {}
+	return $false
 }
 
 # --- Main Form ---
@@ -56,6 +72,7 @@ $mainForm.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
 $mainForm.StartPosition = "CenterScreen"
 $mainForm.FormBorderStyle = "FixedDialog"
 $mainForm.MaximizeBox = $false
+$mainForm.AllowDrop = $true
 $mainForm.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 
 # --- 1. Files and Source Settings Group (Anchored at Top) ---
@@ -105,6 +122,7 @@ $fileSettingsGroup.Controls.Add($inputFileLabel)
 $inputFileTextBox = New-Object System.Windows.Forms.TextBox
 $inputFileTextBox.Location = New-Object System.Drawing.Point(90, $inputRowY)
 $inputFileTextBox.Size = New-Object System.Drawing.Size(325, 23)
+$inputFileTextBox.AllowDrop = $true
 $fileSettingsGroup.Controls.Add($inputFileTextBox)
 
 $browseInputButton = New-Object System.Windows.Forms.Button
@@ -386,7 +404,7 @@ $updateDefaultOutputPath = {
 	$selectedTabIndex = $modeTabControl.SelectedIndex
 
 	if ($selectedTabIndex -eq 0) {
-		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_Tags.pdf"
+		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_4Tags.pdf"
 	} elseif ($selectedTabIndex -eq 1) {
 		$tagNamePrefix = if ($guestNameTextBoxes[0].Text) { $guestNameTextBoxes[0].Text } else { $inputBaseName }
 		$outputFileTextBox.Text = Join-Path $inputDirectory "$tagNamePrefix Tags.pdf"
@@ -416,9 +434,9 @@ $synchronizeUserInterfaceState = {
 
 	$isTagMode = ($selectedTabIndex -ne 2)
 	$cruiseDocumentsRadio.Enabled = $isTagMode
-	$cruiseDocumentsLinkLabel.Enabled = $isTagMode
+	$downloadCruiseDocsLink.Enabled = $isTagMode
 	$luggageTagPdfRadio.Enabled = $isTagMode
-	$luggageTagPdfLinkLabel.Enabled = $isTagMode
+	$downloadLuggageTagsLink.Enabled = $isTagMode
 	$tagPageInstructionLabel.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
 	$tagPageNumberInput.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
 
@@ -453,15 +471,83 @@ $pngResolutionDpiInput.Add_ValueChanged($updateDefaultOutputPath)
 $extractPageNumberInput.Add_ValueChanged($updateDefaultOutputPath)
 $guestNameTextBoxes[0].Add_TextChanged({ if ($modeTabControl.SelectedIndex -eq 1) { & $updateDefaultOutputPath } })
 
+# --- Shared Input Processing (Browse, Manual Entry, Drag-and-Drop) ---
+$processSelectedInputFile = {
+	param([string]$FilePath)
+	if ([string]::IsNullOrWhiteSpace($FilePath) -or -not (Test-Path $FilePath -PathType Leaf)) { return }
+
+	$script:lastBrowseDirectory = Split-Path $FilePath -Parent
+	$pageCount = Get-PdfPageCount -FilePath $FilePath
+
+	if ($pageCount -ge 1) {
+		$tagPageNumberInput.Maximum = $pageCount
+		$extractPageNumberInput.Maximum = $pageCount
+		$extractPageNumberInput.Value = [Math]::Min([int]$extractPageNumberInput.Value, $pageCount)
+	}
+
+	if ($pageCount -eq 1) {
+		$luggageTagPdfRadio.Checked = $true
+		$tagPageNumberInput.Value = 1
+	} elseif ($pageCount -gt 1) {
+		$cruiseDocumentsRadio.Checked = $true
+		$tagPageNumberInput.Value = [Math]::Min(9, $pageCount)
+	}
+
+	& $updateDefaultOutputPath
+}
+
 $browseInputButton.Add_Click({
 	$openFileDialog = New-Object System.Windows.Forms.OpenFileDialog
 	$openFileDialog.Filter = "PDF Files (*.pdf)|*.pdf"
-	$openFileDialog.InitialDirectory = $ScriptDirectory
+	if (-not [string]::IsNullOrWhiteSpace($inputFileTextBox.Text) -and (Test-Path (Split-Path $inputFileTextBox.Text -Parent))) {
+		$openFileDialog.InitialDirectory = Split-Path $inputFileTextBox.Text -Parent
+	} else {
+		$openFileDialog.InitialDirectory = $script:lastBrowseDirectory
+	}
 	if ($openFileDialog.ShowDialog() -eq "OK") {
 		$inputFileTextBox.Text = $openFileDialog.FileName
-		& $updateDefaultOutputPath
+		& $processSelectedInputFile $openFileDialog.FileName
 	}
 })
+
+$inputFileTextBox.Add_Leave({
+	& $processSelectedInputFile $inputFileTextBox.Text.Trim()
+})
+
+$inputFileTextBox.Add_KeyDown({
+	param($sender, $eventArgs)
+	if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+		$eventArgs.SuppressKeyPress = $true
+		& $processSelectedInputFile $inputFileTextBox.Text.Trim()
+	}
+})
+
+# Drag-and-Drop Support for PDF Files
+$handlePdfDragEnter = {
+	param($sender, $eventArgs)
+	if ($eventArgs.Data.GetDataPresent([System.Windows.Forms.DataFormats]::FileDrop)) {
+		$droppedFiles = $eventArgs.Data.GetData([System.Windows.Forms.DataFormats]::FileDrop)
+		if ($droppedFiles -and $droppedFiles.Count -gt 0 -and ($droppedFiles[0] -like "*.pdf")) {
+			$eventArgs.Effect = [System.Windows.Forms.DragDropEffects]::Copy
+			return
+		}
+	}
+	$eventArgs.Effect = [System.Windows.Forms.DragDropEffects]::None
+}
+
+$handlePdfDragDrop = {
+	param($sender, $eventArgs)
+	$droppedFiles = $eventArgs.Data.GetData([System.Windows.Forms.DataFormats]::FileDrop)
+	if ($droppedFiles -and $droppedFiles.Count -gt 0 -and ($droppedFiles[0] -like "*.pdf")) {
+		$inputFileTextBox.Text = $droppedFiles[0]
+		& $processSelectedInputFile $droppedFiles[0]
+	}
+}
+
+$mainForm.Add_DragEnter($handlePdfDragEnter)
+$mainForm.Add_DragDrop($handlePdfDragDrop)
+$inputFileTextBox.Add_DragEnter($handlePdfDragEnter)
+$inputFileTextBox.Add_DragDrop($handlePdfDragDrop)
 
 $saveAsButton.Add_Click({
 	$saveFileDialog = New-Object System.Windows.Forms.SaveFileDialog
@@ -473,8 +559,13 @@ $saveAsButton.Add_Click({
 	if ($outputFileTextBox.Text) {
 		$saveFileDialog.InitialDirectory = [System.IO.Path]::GetDirectoryName($outputFileTextBox.Text)
 		$saveFileDialog.FileName = [System.IO.Path]::GetFileName($outputFileTextBox.Text)
+	} else {
+		$saveFileDialog.InitialDirectory = $script:lastBrowseDirectory
 	}
-	if ($saveFileDialog.ShowDialog() -eq "OK") { $outputFileTextBox.Text = $saveFileDialog.FileName }
+	if ($saveFileDialog.ShowDialog() -eq "OK") {
+		$outputFileTextBox.Text = $saveFileDialog.FileName
+		$script:lastBrowseDirectory = Split-Path $saveFileDialog.FileName -Parent
+	}
 })
 
 # --- Execution Logic ---
@@ -510,65 +601,126 @@ $generateButton.Add_Click({
 		}
 	}
 
+	$selectedTabIndex = $modeTabControl.SelectedIndex
+
+	# Validate page numbers against actual PDF page count
+	$totalPages = Get-PdfPageCount -FilePath $inputFilePath
+	if ($totalPages -gt 0) {
+		$tagPageNumberInput.Maximum = $totalPages
+		$extractPageNumberInput.Maximum = $totalPages
+
+		if ($selectedTabIndex -in 0, 1 -and [int]$tagPageNumberInput.Value -gt $totalPages) {
+			if ($totalPages -eq 1) {
+				$luggageTagPdfRadio.Checked = $true
+				$tagPageNumberInput.Value = 1
+			} else {
+				[System.Windows.Forms.MessageBox]::Show(
+					"The selected PDF only has $totalPages page(s), so page $($tagPageNumberInput.Value) does not exist.",
+					"Invalid Page Number",
+					"OK",
+					"Warning"
+				)
+				return
+			}
+		} elseif ($selectedTabIndex -eq 2 -and $extractPageUtilityRadio.Checked -and [int]$extractPageNumberInput.Value -gt $totalPages) {
+			[System.Windows.Forms.MessageBox]::Show(
+				"The selected PDF only has $totalPages page(s), so page $($extractPageNumberInput.Value) cannot be extracted.",
+				"Invalid Page Number",
+				"OK",
+				"Warning"
+			)
+			return
+		}
+	}
+
 	$generateButton.Enabled = $false
 	$mainForm.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
-	Push-Location $ScriptDirectory
+	$outputDirectory = Split-Path $outputFilePath -Parent
+	if ([string]::IsNullOrWhiteSpace($outputDirectory)) { $outputDirectory = $ScriptDirectory }
+	Push-Location $outputDirectory
 
 	try {
 		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
 		$selectedTagPage = [int]$tagPageNumberInput.Value
-		$selectedTabIndex = $modeTabControl.SelectedIndex
+
+		# Detect template geometry once for both 4-Tag and Single-Tag modes
+		if ($selectedTabIndex -in 0, 1) {
+			$isLegacyPdf = Test-LegacyInDesignPdf -FilePath $inputFilePath
+			if ($isLegacyPdf) {
+				$cropLeftX = 237.75
+				$tagWidth = 126
+				$firstColumnOffset = 48.7
+				$nameBaselineY = 370.2
+				$singleTagCenterX = 300.75
+				$foldLine = 399.5
+				$foldLineWidth = 1
+				$templateLabel = "legacy"
+			} else {
+				$cropLeftX = 246
+				$tagWidth = 119.5
+				$firstColumnOffset = 51.85
+				$nameBaselineY = 365.5
+				$singleTagCenterX = 305.75
+				$foldLine = 394.5
+				$foldLineWidth = 2
+				$templateLabel = "new"
+			}
+		}
 
 		if ($selectedTabIndex -eq 0) {
-			$statusMessageLabel.Text = "Extracting tag from page $selectedTagPage..."
+			$statusMessageLabel.Text = "Extracting and cropping $templateLabel tag from page $selectedTagPage..."
 			$mainForm.Refresh()
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag.tmp -sDEVICE=pdfwrite -dUseCropbox "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
 
-			$statusMessageLabel.Text = "Cropping and arranging 4 tags..."
+			# 1. Crop the center tag strip directly in Ghostscript
+			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite `
+				"-dDEVICEWIDTHPOINTS=$tagWidth" -dDEVICEHEIGHTPOINTS=792 -dFIXEDMEDIA `
+				"-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" `
+				-c "<</PageOffset [-$cropLeftX 0]>>setpagedevice" -f "$inputFilePath" 2>$null
+
+			$statusMessageLabel.Text = "Arranging 4 tags..."
 			$mainForm.Refresh()
-			Invoke-PdfAsciiReplace -FilePath "tag.tmp" -SearchText "[0 0 612.0 792.0]" -ReplaceText "[237.75 0 363.75 792.0]"
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dUseCropbox tag.tmp 2>$null
-			Invoke-PdfAsciiReplace -FilePath "tag1.tmp" -SearchText "/CropBox [237.75 0 363.75 792.0]" -ReplaceText ""
 
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dFIXEDMEDIA -c "<</PageOffset [-189.05 0]>>setpagedevice" -f tag1.tmp 2>$null
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dFIXEDMEDIA -c "<</PageOffset [129.6 0]>>setpagedevice" -f tag.tmp 2>$null
+			# 2. Place onto a 612x792 page and double twice (1 -> 2 -> 4 tags)
+			& gswin32c -q -dBATCH -dNOPAUSE -o tag.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -dFIXEDMEDIA -c "<</PageOffset [$firstColumnOffset 0]>>setpagedevice" -f tag1.tmp 2>$null
+			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -dFIXEDMEDIA -c "<</PageOffset [129.6 0]>>setpagedevice" -f tag.tmp 2>$null
 			& pdftk tag.tmp stamp tag1.tmp output tag2.tmp
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dFIXEDMEDIA -c "<</PageOffset [259.2 0]>>setpagedevice" -f tag2.tmp 2>$null
+			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -dFIXEDMEDIA -c "<</PageOffset [259.2 0]>>setpagedevice" -f tag2.tmp 2>$null
 			& pdftk tag1.tmp stamp tag2.tmp output tag.tmp
 
-			$hasAnyGuestNames = ($guestNameTextBoxes | Where-Object { $_.Text.Trim() -ne "" }).Count -gt 0
-			if ($hasAnyGuestNames) {
-				$statusMessageLabel.Text = "Stamping guest names..."
-				$mainForm.Refresh()
-				$tagHorizontalCenters = @(111.6, 241.2, 370.8, 500.4)
-				$postScriptNameCommands = ""
-				for ($tagIndex = 0; $tagIndex -lt 4; $tagIndex++) {
-					$escapedGuestName = $guestNameTextBoxes[$tagIndex].Text.Replace("(", "\(").Replace(")", "\)")
-					$selectedFontSize = [int]$guestFontSizeInputs[$tagIndex].Value
-					$postScriptNameCommands += "/Helvetica-Narrow-Bold findfont $selectedFontSize scalefont setfont newpath $($tagHorizontalCenters[$tagIndex]) 370.2 moveto ($escapedGuestName) dup stringwidth pop 2 div neg 0 rmoveto show "
-				}
-				$postScriptNameCommands += "quit"
-				& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptNameCommands -f
-				& pdftk tag.tmp stamp tag1.tmp output tag2.tmp
-			} else {
-				Copy-Item tag.tmp tag2.tmp -Force
-			}
-
-			$statusMessageLabel.Text = "Adding cut lines..."
+			# 3. Render guest names + cut/fold lines in a single PostScript pass and stamp once
+			$statusMessageLabel.Text = "Stamping names and cut lines..."
 			$mainForm.Refresh()
-			$postScriptCutLines = "newpath 0 399.5 moveto 612 399.5 lineto 1 setlinewidth .784 setgray stroke newpath 46.8 0 moveto 46.8 792 lineto stroke newpath 176.4 0 moveto 176.4 792 lineto stroke newpath 306.0 0 moveto 306.0 792 lineto stroke newpath 435.6 0 moveto 435.6 792 lineto stroke newpath 565.2 0 moveto 565.2 792 lineto stroke quit"
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptCutLines -f
-			& pdftk tag2.tmp stamp tag1.tmp output "$outputFilePath"
+			$tagHorizontalCenters = @(111.6, 241.2, 370.8, 500.4)
+			$postScriptOverlay = ""
+			for ($tagIndex = 0; $tagIndex -lt 4; $tagIndex++) {
+				$rawGuestName = $guestNameTextBoxes[$tagIndex].Text.Trim()
+				if ($rawGuestName -ne "") {
+					$escapedGuestName = $rawGuestName.Replace("\", "\\").Replace("(", "\(").Replace(")", "\)")
+					$selectedFontSize = [int]$guestFontSizeInputs[$tagIndex].Value
+					$postScriptOverlay += "/Helvetica-Narrow-Bold findfont $selectedFontSize scalefont setfont newpath $($tagHorizontalCenters[$tagIndex]) $nameBaselineY moveto ($escapedGuestName) dup stringwidth pop 2 div neg 0 rmoveto show "
+				}
+			}
+			$postScriptOverlay += "newpath 0 $foldLine moveto 612 $foldLine lineto $foldLineWidth setlinewidth .784 setgray stroke newpath 46.8 0 moveto 46.8 792 lineto stroke newpath 176.4 0 moveto 176.4 792 lineto stroke newpath 306.0 0 moveto 306.0 792 lineto stroke newpath 435.6 0 moveto 435.6 792 lineto stroke newpath 565.2 0 moveto 565.2 792 lineto stroke quit"
+
+			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptOverlay -f
+			& pdftk tag.tmp stamp tag1.tmp output "$outputFilePath"
 
 		} elseif ($selectedTabIndex -eq 1) {
-			$statusMessageLabel.Text = "Inserting name onto single tag..."
-			$mainForm.Refresh()
-			$escapedGuestName = $guestNameTextBoxes[0].Text.Replace("(", "\(").Replace(")", "\)")
-			$selectedFontSize = [int]$guestFontSizeInputs[0].Value
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
-			$postScriptNameCommands = "/Helvetica-Narrow-Bold findfont $selectedFontSize scalefont setfont newpath 300.75 370.2 moveto ($escapedGuestName) dup stringwidth pop 2 div neg 0 rmoveto show quit"
-			& gswin32c -q -dBATCH -dNOPAUSE -o tag1name.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptNameCommands -f
-			& pdftk tag1.tmp stamp tag1name.tmp output "$outputFilePath"
+			$rawGuestName = $guestNameTextBoxes[0].Text.Trim()
+			if ($rawGuestName -eq "") {
+				$statusMessageLabel.Text = "Extracting single $templateLabel tag..."
+				$mainForm.Refresh()
+				& gswin32c -q -dBATCH -dNOPAUSE -o "$outputFilePath" -sDEVICE=pdfwrite "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
+			} else {
+				$statusMessageLabel.Text = "Inserting name onto single $templateLabel tag..."
+				$mainForm.Refresh()
+				$escapedGuestName = $rawGuestName.Replace("\", "\\").Replace("(", "\(").Replace(")", "\)")
+				$selectedFontSize = [int]$guestFontSizeInputs[0].Value
+				& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
+				$postScriptNameCommands = "/Helvetica-Narrow-Bold findfont $selectedFontSize scalefont setfont newpath $singleTagCenterX $nameBaselineY moveto ($escapedGuestName) dup stringwidth pop 2 div neg 0 rmoveto show quit"
+				& gswin32c -q -dBATCH -dNOPAUSE -o tag.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptNameCommands -f
+				& pdftk tag1.tmp stamp tag.tmp output "$outputFilePath"
+			}
 
 		} elseif ($selectedTabIndex -eq 2) {
 			$statusMessageLabel.Text = "Running PDF utility..."
@@ -595,11 +747,14 @@ $generateButton.Add_Click({
 		$statusMessageLabel.Text = "Error occurred."
 		[System.Windows.Forms.MessageBox]::Show($_.Exception.Message, "Error", "OK", "Error")
 	} finally {
+		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
 		Pop-Location
 		$mainForm.Cursor = [System.Windows.Forms.Cursors]::Default
 		$generateButton.Enabled = $true
 	}
 })
 
+& $synchronizeUserInterfaceState
 $mainForm.ClientSize = New-Object System.Drawing.Size(544, ($footerDisclaimerLabel.Bottom + 12))
 [void]$mainForm.ShowDialog()
+$mainForm.Dispose()
