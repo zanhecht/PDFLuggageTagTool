@@ -3,7 +3,7 @@
 
 #Compile to EXE in PowerShell using:
 #Install-Module ps2exe -Scope CurrentUser
-#Invoke-psexe -inputFile "LuggageTags.ps1" -outputFile "LuggageTags.exe" -noConsole -STA
+#Invoke-ps2exe -inputFile "LuggageTags.ps1" -outputFile "LuggageTags.exe" -noConsole -STA
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -17,6 +17,13 @@ $ScriptDirectory = if ($MyInvocation.MyCommand.Path) {
 $lastBrowseDirectory = $ScriptDirectory
 $BinaryDirectory = Join-Path $ScriptDirectory "bin"
 $env:PATH = "$BinaryDirectory;$env:PATH"
+
+foreach ($tool in @("gswin32c.exe", "pdftk.exe")) {
+    if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+        [System.Windows.Forms.MessageBox]::Show("'$tool' was not found in the 'bin' folder.", "Missing Dependency", "OK", "Error")
+        exit
+    }
+}
 
 # --- Helper: Check if Output File is Locked ---
 function Test-FileLocked {
@@ -397,42 +404,43 @@ $footerDisclaimerLabel.AutoSize = $true
 $mainForm.Controls.Add($footerDisclaimerLabel)
 
 # --- UI State Sync Logic ---
-$updateDefaultOutputPath = {
+$updateModeSwitch = {
+	$script:generateMode = $modeTabControl.SelectedIndex
+	if ($script:generateMode -eq 2) {
+		if ($addMarginUtilityRadio.Checked) { $script:generateMode = "margin" }
+		elseif ($duplicatePageUtilityRadio.Checked) { $script:generateMode = "dup" }
+		elseif ($convertToPngUtilityRadio.Checked) { $script:generateMode = "png" }
+		elseif ($extractPageUtilityRadio.Checked) { $script:generateMode = "extract" }
+	}
+
 	if ([string]::IsNullOrWhiteSpace($inputFileTextBox.Text)) { return }
+
 	$inputDirectory = [System.IO.Path]::GetDirectoryName($inputFileTextBox.Text)
 	$inputBaseName = [System.IO.Path]::GetFileNameWithoutExtension($inputFileTextBox.Text)
-	$selectedTabIndex = $modeTabControl.SelectedIndex
 
-	if ($selectedTabIndex -eq 0) {
+	if ($script:generateMode -eq 0) {
 		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_4Tags.pdf"
-	} elseif ($selectedTabIndex -eq 1) {
-		$tagNamePrefix = if ($guestNameTextBoxes[0].Text) { $guestNameTextBoxes[0].Text } else { $inputBaseName }
+	} elseif ($script:generateMode -eq 1) {
+		$safeName = $guestNameTextBoxes[0].Text.Trim() -replace '[\\/:*?"<>|]', '_'
+		$tagNamePrefix = if ($safeName) { $safeName } else { $inputBaseName }
 		$outputFileTextBox.Text = Join-Path $inputDirectory "$tagNamePrefix Tags.pdf"
-	} elseif ($selectedTabIndex -eq 2) {
-		if ($addMarginUtilityRadio.Checked) {
-			$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_margin.pdf"
-		} elseif ($duplicatePageUtilityRadio.Checked) {
-			$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_2x.pdf"
-		} elseif ($convertToPngUtilityRadio.Checked) {
-			$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName).png"
-		} elseif ($extractPageUtilityRadio.Checked) {
-			$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_pg$($extractPageNumberInput.Value).pdf"
-		}
+	} elseif ($script:generateMode -eq "margin") {
+		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_margin.pdf"
+	} elseif ($script:generateMode -eq "dup") {
+		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_2x.pdf"
+	} elseif ($script:generateMode -eq "png") {
+		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName).png"
+	} elseif ($script:generateMode -eq "extract") {
+		$outputFileTextBox.Text = Join-Path $inputDirectory "$($inputBaseName)_pg$($extractPageNumberInput.Value).pdf"
 	}
 }
 
+
 $synchronizeUserInterfaceState = {
-	$selectedTabIndex = $modeTabControl.SelectedIndex
+	& $updateModeSwitch
 	$activeTab = $modeTabControl.SelectedTab
 
-	# Move Guest Names box between Tab 0 (4-Tag) and Tab 1 (Single Tag)
-	if ($selectedTabIndex -in 0, 1) {
-		if (-not $activeTab.Controls.Contains($guestTagsGroup)) {
-			$activeTab.Controls.Add($guestTagsGroup)
-		}
-	}
-
-	$isTagMode = ($selectedTabIndex -ne 2)
+	$isTagMode = ($script:generateMode -is [int])
 	$cruiseDocumentsRadio.Enabled = $isTagMode
 	$downloadCruiseDocsLink.Enabled = $isTagMode
 	$luggageTagPdfRadio.Enabled = $isTagMode
@@ -440,7 +448,14 @@ $synchronizeUserInterfaceState = {
 	$tagPageInstructionLabel.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
 	$tagPageNumberInput.Enabled = $isTagMode -and $cruiseDocumentsRadio.Checked
 
-	$isFourTagMode = ($selectedTabIndex -eq 0)
+	# Move Guest Names box between Tab 0 (4-Tag) and Tab 1 (Single Tag)
+	if ($isTagMode) {
+		if (-not $activeTab.Controls.Contains($guestTagsGroup)) {
+			$activeTab.Controls.Add($guestTagsGroup)
+		}
+	}
+
+	$isFourTagMode = ($script:generateMode -eq 0)
 	for ($tagIndex = 1; $tagIndex -lt 4; $tagIndex++) {
 		$tagNumberLabels[$tagIndex].Visible = $isFourTagMode
 		$guestNameTextBoxes[$tagIndex].Visible = $isFourTagMode
@@ -451,8 +466,6 @@ $synchronizeUserInterfaceState = {
 
 	$pngResolutionDpiInput.Enabled = $convertToPngUtilityRadio.Checked
 	$extractPageNumberInput.Enabled = $extractPageUtilityRadio.Checked
-
-	& $updateDefaultOutputPath
 }
 
 $modeTabControl.Add_SelectedIndexChanged($synchronizeUserInterfaceState)
@@ -467,9 +480,9 @@ $duplicatePageUtilityRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
 $convertToPngUtilityRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
 $extractPageUtilityRadio.Add_CheckedChanged($synchronizeUserInterfaceState)
 
-$pngResolutionDpiInput.Add_ValueChanged($updateDefaultOutputPath)
-$extractPageNumberInput.Add_ValueChanged($updateDefaultOutputPath)
-$guestNameTextBoxes[0].Add_TextChanged({ if ($modeTabControl.SelectedIndex -eq 1) { & $updateDefaultOutputPath } })
+$pngResolutionDpiInput.Add_ValueChanged($updateModeSwitch)
+$extractPageNumberInput.Add_ValueChanged($updateModeSwitch)
+$guestNameTextBoxes[0].Add_TextChanged({ if ($modeTabControl.SelectedIndex -eq 1) { & $updateModeSwitch } })
 
 # --- Shared Input Processing (Browse, Manual Entry, Drag-and-Drop) ---
 $processSelectedInputFile = {
@@ -493,7 +506,7 @@ $processSelectedInputFile = {
 		$tagPageNumberInput.Value = [Math]::Min(9, $pageCount)
 	}
 
-	& $updateDefaultOutputPath
+	& $updateModeSwitch
 }
 
 $browseInputButton.Add_Click({
@@ -573,6 +586,7 @@ $generateButton.Add_Click({
 	$inputFilePath = $inputFileTextBox.Text.Trim()
 	$outputFilePath = $outputFileTextBox.Text.Trim()
 
+	# Check for valid file paths
 	if (-not (Test-Path $inputFilePath)) {
 		[System.Windows.Forms.MessageBox]::Show("Please select a valid Input PDF file.", "Missing Input", "OK", "Warning")
 		return
@@ -581,12 +595,26 @@ $generateButton.Add_Click({
 		[System.Windows.Forms.MessageBox]::Show("Please specify an output file path.", "Missing Output", "OK", "Warning")
 		return
 	}
-	if ($inputFilePath -eq $outputFilePath) {
-		[System.Windows.Forms.MessageBox]::Show("Output file must be different from the input PDF.", "File Conflict", "OK", "Warning")
-		return
+	if ([string]::IsNullOrWhiteSpace([System.IO.Path]::GetFileName($outputFilePath))) {
+	    [System.Windows.Forms.MessageBox]::Show("Please include a valid filename in the Save As path.", "Invalid Output", "OK", "Warning")
+	    return
 	}
 
-	# Check if the output file is currently locked by a PDF reader or image viewer
+	# Add extension if missing
+	$expectedExt = if ($script:generateMode -eq "png") { ".png" } else { ".pdf" }
+	if (-not [System.IO.Path]::HasExtension($outputFilePath)) {
+	    $outputFilePath += $expectedExt
+	    $outputFileTextBox.Text = $outputFilePath
+	}
+
+	# Check if the output file is same as input or is locked by a PDF reader or image viewer
+	$fullInputPath = [System.IO.Path]::GetFullPath($inputFilePath)
+	$fullOutputPath = [System.IO.Path]::GetFullPath($outputFilePath)
+	if ($fullInputPath -eq $fullOutputPath) {
+	    [System.Windows.Forms.MessageBox]::Show("Output file must be different from the input PDF.", "File Conflict", "OK", "Warning")
+	    return
+	}
+
 	while (Test-FileLocked -FilePath $outputFilePath) {
 		$outputFileNameOnly = [System.IO.Path]::GetFileName($outputFilePath)
 		$dialogChoice = [System.Windows.Forms.MessageBox]::Show(
@@ -601,35 +629,31 @@ $generateButton.Add_Click({
 		}
 	}
 
-	$selectedTabIndex = $modeTabControl.SelectedIndex
-
 	# Validate page numbers against actual PDF page count
-	$totalPages = Get-PdfPageCount -FilePath $inputFilePath
-	if ($totalPages -gt 0) {
-		$tagPageNumberInput.Maximum = $totalPages
-		$extractPageNumberInput.Maximum = $totalPages
-
-		if ($selectedTabIndex -in 0, 1 -and [int]$tagPageNumberInput.Value -gt $totalPages) {
-			if ($totalPages -eq 1) {
-				$luggageTagPdfRadio.Checked = $true
-				$tagPageNumberInput.Value = 1
-			} else {
-				[System.Windows.Forms.MessageBox]::Show(
-					"The selected PDF only has $totalPages page(s), so page $($tagPageNumberInput.Value) does not exist.",
-					"Invalid Page Number",
-					"OK",
-					"Warning"
-				)
-				return
-			}
-		} elseif ($selectedTabIndex -eq 2 -and $extractPageUtilityRadio.Checked -and [int]$extractPageNumberInput.Value -gt $totalPages) {
-			[System.Windows.Forms.MessageBox]::Show(
-				"The selected PDF only has $totalPages page(s), so page $($extractPageNumberInput.Value) cannot be extracted.",
-				"Invalid Page Number",
-				"OK",
-				"Warning"
-			)
-			return
+	$pageCount = Get-PdfPageCount -FilePath $inputFilePath
+	if ($pageCount -gt 0) {
+		$tagPageNumberInput.Maximum = $pageCount
+		$extractPageNumberInput.Maximum = $pageCount
+	
+		$requestedPage = if ($script:generateMode -is [int]) {
+		    [int]$tagPageNumberInput.Value
+		} elseif ($script:generateMode -eq "extract") {
+		    [int]$extractPageNumberInput.Value
+		}
+	
+		if ($requestedPage -and $requestedPage -gt $pageCount) {
+		    if ($script:generateMode -is [int] -and $pageCount -eq 1) {
+		        $luggageTagPdfRadio.Checked = $true
+		        $tagPageNumberInput.Value = 1
+		    } else {
+		        [System.Windows.Forms.MessageBox]::Show(
+		            "The selected PDF only has $pageCount page(s), so page $requestedPage does not exist.",
+		            "Invalid Page Number",
+		            "OK",
+		            "Warning"
+		        )
+		        return
+		    }
 		}
 	}
 
@@ -637,14 +661,20 @@ $generateButton.Add_Click({
 	$mainForm.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
 	$outputDirectory = Split-Path $outputFilePath -Parent
 	if ([string]::IsNullOrWhiteSpace($outputDirectory)) { $outputDirectory = $ScriptDirectory }
-	Push-Location $outputDirectory
+	$pushedLocation = $false
 
 	try {
+		if (-not (Test-Path $outputDirectory)) {
+		    New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+		}
+		Push-Location $outputDirectory
+		$pushedLocation = $true
+		
 		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
 		$selectedTagPage = [int]$tagPageNumberInput.Value
 
 		# Detect template geometry once for both 4-Tag and Single-Tag modes
-		if ($selectedTabIndex -in 0, 1) {
+		if ($script:generateMode -is [int]) {
 			$isLegacyPdf = Test-LegacyInDesignPdf -FilePath $inputFilePath
 			if ($isLegacyPdf) {
 				$cropLeftX = 237.75
@@ -654,7 +684,7 @@ $generateButton.Add_Click({
 				$singleTagCenterX = 300.75
 				$foldLine = 399.5
 				$foldLineWidth = 1
-				$templateLabel = "legacy"
+				$templateLabel = "legacy "
 			} else {
 				$cropLeftX = 246
 				$tagWidth = 119.5
@@ -663,12 +693,17 @@ $generateButton.Add_Click({
 				$singleTagCenterX = 305.75
 				$foldLine = 394.5
 				$foldLineWidth = 2
-				$templateLabel = "new"
+				$templateLabel = ""
 			}
 		}
 
-		if ($selectedTabIndex -eq 0) {
-			$statusMessageLabel.Text = "Extracting and cropping $templateLabel tag from page $selectedTagPage..."
+		if ($script:generateMode -eq 0) {
+			$statusMessageLabel.Text = "Extracting and cropping $($templateLabel)tag"
+			if ($pageCount -eq 1) {
+				$statusMessageLabel.Text += "..."
+			} else {
+				$statusMessageLabel.Text += " from page $selectedTagPage..."
+			}
 			$mainForm.Refresh()
 
 			# 1. Crop the center tag strip directly in Ghostscript
@@ -705,14 +740,14 @@ $generateButton.Add_Click({
 			& gswin32c -q -dBATCH -dNOPAUSE -o tag1.tmp -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -c $postScriptOverlay -f
 			& pdftk tag.tmp stamp tag1.tmp output "$outputFilePath"
 
-		} elseif ($selectedTabIndex -eq 1) {
+		} elseif ($script:generateMode -eq 1) {
 			$rawGuestName = $guestNameTextBoxes[0].Text.Trim()
 			if ($rawGuestName -eq "") {
-				$statusMessageLabel.Text = "Extracting single $templateLabel tag..."
+				$statusMessageLabel.Text = "Extracting single $($templateLabel)tag..."
 				$mainForm.Refresh()
 				& gswin32c -q -dBATCH -dNOPAUSE -o "$outputFilePath" -sDEVICE=pdfwrite "-dFirstPage=$selectedTagPage" "-dLastPage=$selectedTagPage" "$inputFilePath"
 			} else {
-				$statusMessageLabel.Text = "Inserting name onto single $templateLabel tag..."
+				$statusMessageLabel.Text = "Inserting name onto single $($templateLabel)tag..."
 				$mainForm.Refresh()
 				$escapedGuestName = $rawGuestName.Replace("\", "\\").Replace("(", "\(").Replace(")", "\)")
 				$selectedFontSize = [int]$guestFontSizeInputs[0].Value
@@ -722,24 +757,27 @@ $generateButton.Add_Click({
 				& pdftk tag1.tmp stamp tag.tmp output "$outputFilePath"
 			}
 
-		} elseif ($selectedTabIndex -eq 2) {
+		} elseif ($script:generateMode -is [string]) {
 			$statusMessageLabel.Text = "Running PDF utility..."
 			$mainForm.Refresh()
-			if ($addMarginUtilityRadio.Checked) {
+			if ($script:generateMode -eq "margin") {
 				& gswin32c -q -dBATCH -dNOPAUSE -o "$outputFilePath" -sDEVICE=pdfwrite -dDEVICEWIDTHPOINTS=612 -dDEVICEHEIGHTPOINTS=792 -dFIXEDMEDIA -c "<</Install {13.77 17.82 translate .955 .955 scale } bind >> setpagedevice" -f "$inputFilePath"
-			} elseif ($duplicatePageUtilityRadio.Checked) {
+			} elseif ($script:generateMode -eq "dup") {
 				& gswin32c -q -dBATCH -dNOPAUSE -sDEVICE=pdfwrite -o "$outputFilePath" "$inputFilePath" "$inputFilePath"
-			} elseif ($convertToPngUtilityRadio.Checked) {
+			} elseif ($script:generateMode -eq "png") {
 				$selectedDpi = [int]$pngResolutionDpiInput.Value
 				& gswin32c -dBATCH -dNOPAUSE -sDEVICE=png16m "-sOutputFile=$outputFilePath" -dGraphicsAlphaBits=4 -dTextAlphaBits=4 "-r$selectedDpi" -q "$inputFilePath" -c quit
-			} elseif ($extractPageUtilityRadio.Checked) {
+			} elseif ($script:generateMode -eq "extract") {
 				$selectedExtractPage = [int]$extractPageNumberInput.Value
 				& gswin32c -q -dBATCH -dNOPAUSE -o "$outputFilePath" -sDEVICE=pdfwrite "-dFirstPage=$selectedExtractPage" "-dLastPage=$selectedExtractPage" "$inputFilePath"
 			}
 		}
 
 		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
-		$statusMessageLabel.Text = "Done! Saved to $([System.IO.Path]::GetFileName($outputFilePath))"
+		if (-not (Test-Path $outputFilePath) -or (Get-Item $outputFilePath).Length -eq 0) {
+		    throw "Failed to generate output file. The source PDF may be encrypted or corrupted."
+		}
+		$statusMessageLabel.Text = "Done! Saved $([System.IO.Path]::GetFileName($outputFilePath))"
 		if ($openOutputWhenFinishedCheckBox.Checked -and (Test-Path $outputFilePath)) {
 			Start-Process "$outputFilePath"
 		}
@@ -748,7 +786,7 @@ $generateButton.Add_Click({
 		[System.Windows.Forms.MessageBox]::Show($_.Exception.Message, "Error", "OK", "Error")
 	} finally {
 		Remove-Item "*.tmp" -Force -ErrorAction SilentlyContinue
-		Pop-Location
+		if ($pushedLocation) { Pop-Location }
 		$mainForm.Cursor = [System.Windows.Forms.Cursors]::Default
 		$generateButton.Enabled = $true
 	}
